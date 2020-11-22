@@ -1,0 +1,144 @@
+== Imports
+
+Import functions in a `let` block via `inherit`.
+
+[source,nix]
+----
+let
+  inherit (pkgs.lib.trivial) writeTextFile;
+in ...
+----
+
+Try to import functions from the furthest attribute path you can with the
+exception of recursion, and in the context that it makes sense, to make
+absolutely clear where the function comes from. For example,
+`pkgs.lib.hasSuffix` could be ambiguous as to what it is for, however
+`pkgs.lib.strings.hasSuffix` is significantly more clear that it is meant to
+work with strings.
+
+Import ambiguous functions' modules where it makes sense. For example, Python's
+`withPackages` function could be ambiguous as to what it refers to.
+
+[source,nix]
+----
+let
+  inherit (pkgs) python37;
+in python37.withPackages ...
+----
+
+== `with`
+
+Isolate `with` blocks in the innermost place they make sense, instead of outside
+of an entire block where they aren't needed to inhibit repetition. For example,
+a common idiom seen amongst Nix is to simply expose all of a module's contents
+at the base level, as such:
+
+[source,nix]
+----
+{ pkgs, lib, ... }:
+let
+  x = pkgs.something;
+in with pkgs; with lib; {
+  ...
+}
+----
+
+The problem with this is tracing where a function came from can be hard, nigh
+impossible. The cleanest way to handle this is to use `with` sparingly, and in
+very isolated cases where it inhibits repetition. It's very much okay to use a
+repeated `with` expression in multiple locations as opposed to placing it more
+upward in the syntax tree.
+
+[source,nix]
+----
+{ pkgs, lib, ... }:
+{
+  environment.systemPackages = with pkgs; [ bash vim wget ];
+}
+----
+
+== Builtins
+
+Only 1 function from the `builtins` suite should be truly considered built in:
+`import`. The rest should be imported from `builtins`.
+
+== Attrsets
+
+Attrsets which specify only one attribute are fine to be placed on a single
+line, however for attrsets which have more than one attribute, keep each
+attribute on its own line.
+
+Likewise, `inherit` statements should be placed on their own line as well.
+
+## Lists
+
+Lists which contain strings should be placed one item per line, except in cases
+in which there is a single item. Lists which do not contain strings can be
+spaced at your preference, unless some items are more than 30 characters in
+which case, for absolute unambiguity, each item should be placed on its own
+line.
+
+## Pointful Functions
+
+Pointfree functions can be written in Nix, however without any type signature,
+there can be confusion as to whether or not something is a function. Therefore
+in most cases pointful functions should be expressed, except in cases where it's
+extremely obvious, such as `asList = attrValues`, however even then pointful
+syntax can be used if you prefer, simply for consistency.
+
+[source,nix]
+----
+{
+              # You'd have to look at both the beginning and end of this to
+              # determine it's a function.
+  strip     = filterAttrs (n: _: elem n validUserAttrs);
+
+       #      You only have to look at the beginning of this to know it's a
+       # ↓    function.
+  strip' u: = filterAttrs (n: _: elem n validUserAttrs) u;
+}
+----
+
+== Common Pitfalls
+
+=== `mkIf`
+
+`mkIf` will still create an attribute in an attrset, so in cases in which you do
+not wish for an attribute to exist, an alternative should be sought.
+
+== Tips
+
+=== Importing Dependencies Fetched via `git` or likewise
+
+Dependencies can be imported via `fetchGit` et al by specifying `.outPath`.
+[source,nix]
+----
+{ pkgs }:
+let
+  inherit (builtins) fetchGit;
+in import (fetchGit {
+  ...
+}).outPath { inherit pkgs; }
+----
+
+=== Turning Common Functionality into Commands
+
+Common functionality can be turned into shell commands via
+`writeShellScriptBin`. The following will expose `some-func` to `$PATH`.
+
+[source,nix]
+----
+let
+  inherit (pkgs) writeShellScriptBin;
+in {
+  environment.systemPackages = with pkgs; [
+    bash
+    vim
+    wget
+    (writeShellScriptBin "some-func" ''
+      do__something
+      do_something_else
+    '')
+  ];
+}
+----
